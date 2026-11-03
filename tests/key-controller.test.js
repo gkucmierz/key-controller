@@ -1,0 +1,153 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createKeyController,
+  isEditableTextTarget,
+  isNativeControlConflict,
+  parseKeyCombo
+} from '../src/index.js';
+
+describe('@gkucmierz/key-controller', () => {
+  it('distinguishes editable text inputs from non-text inputs like checkbox (NanoSwitch)', () => {
+    assert.equal(isEditableTextTarget({ tagName: 'INPUT', type: 'checkbox' }), false);
+    assert.equal(isEditableTextTarget({ tagName: 'INPUT', type: 'range' }), false);
+    assert.equal(isEditableTextTarget({ tagName: 'BUTTON' }), false);
+    assert.equal(isEditableTextTarget({ tagName: 'INPUT', type: 'text' }), true);
+    assert.equal(isEditableTextTarget({ tagName: 'INPUT', type: 'search' }), true);
+    assert.equal(isEditableTextTarget({ tagName: 'TEXTAREA' }), true);
+    assert.equal(isEditableTextTarget({ isContentEditable: true }), true);
+  });
+
+  it('guards native control activation keys (Space on checkbox/button, Arrows on range slider)', () => {
+    assert.equal(isNativeControlConflict({ tagName: 'INPUT', type: 'checkbox' }, ' '), true);
+    assert.equal(isNativeControlConflict({ tagName: 'INPUT', type: 'checkbox' }, 'w'), false);
+    assert.equal(isNativeControlConflict({ tagName: 'INPUT', type: 'range' }, 'arrowleft'), true);
+    assert.equal(isNativeControlConflict({ tagName: 'INPUT', type: 'checkbox' }, 'arrowleft'), false);
+  });
+
+  it('parses key combos with native and held-key modifiers cleanly', () => {
+    assert.deepEqual(parseKeyCombo('Shift+ArrowLeft'), {
+      key: 'arrowleft',
+      shift: true,
+      ctrl: false,
+      alt: false,
+      meta: false,
+      heldKeys: []
+    });
+    assert.deepEqual(parseKeyCombo('C+ArrowLeft'), {
+      key: 'arrowleft',
+      shift: false,
+      ctrl: false,
+      alt: false,
+      meta: false,
+      heldKeys: ['c']
+    });
+    assert.deepEqual(parseKeyCombo('w'), {
+      key: 'w',
+      shift: false,
+      ctrl: false,
+      alt: false,
+      meta: false,
+      heldKeys: []
+    });
+  });
+
+  it('resolves modifier collisions via ignoreUsedKeyModifiers (Shift+ArrowLeft vs plain ArrowLeft)', () => {
+    const controller = createKeyController({ target: null });
+    const fired = [];
+
+    // Main fuel selector binds plain ArrowLeft / ArrowRight (ignoreUsedKeyModifiers: true by default)
+    controller.on('ArrowLeft', () => fired.push('plain-left'));
+    // Chart range selector binds Shift+ArrowLeft
+    controller.on('Shift+ArrowLeft', () => fired.push('shift-left'));
+
+    // 1. Plain ArrowLeft -> fires ONLY plain-left
+    controller.handleKeyDown({
+      key: 'ArrowLeft',
+      shiftKey: false,
+      ctrlKey: false,
+      altKey: false,
+      metaKey: false,
+      target: { tagName: 'BODY' },
+      preventDefault() {}
+    });
+    assert.deepEqual(fired, ['plain-left']);
+
+    // 2. Shift+ArrowLeft -> because 'Shift+ArrowLeft' is registered in the app,
+    //    plain 'ArrowLeft' automatically ignores the Shift press and ONLY 'shift-left' fires!
+    fired.length = 0;
+    controller.handleKeyDown({
+      key: 'ArrowLeft',
+      shiftKey: true,
+      ctrlKey: false,
+      altKey: false,
+      metaKey: false,
+      target: { tagName: 'BODY' },
+      preventDefault() {}
+    });
+    assert.deepEqual(fired, ['shift-left']);
+
+    // 3. For an unclaimed Shift+ArrowRight (where only plain ArrowRight is bound),
+    //    ignoreUsedKeyModifiers allows plain ArrowRight to respond when Shift+ArrowRight is unclaimed
+    controller.on('ArrowRight', () => fired.push('plain-right'));
+    fired.length = 0;
+    controller.handleKeyDown({
+      key: 'ArrowRight',
+      shiftKey: true,
+      ctrlKey: false,
+      altKey: false,
+      metaKey: false,
+      target: { tagName: 'BODY' },
+      preventDefault() {}
+    });
+    assert.deepEqual(fired, ['plain-right']);
+  });
+
+  it('supports held-key chord modifiers (C+ArrowLeft, U+ArrowRight) without triggering plain arrows or standalone C/U', () => {
+    const controller = createKeyController({ target: null });
+    const fired = [];
+    const baseEvent = (key) => ({
+      key,
+      shiftKey: false,
+      ctrlKey: false,
+      altKey: false,
+      metaKey: false,
+      target: { tagName: 'BODY' },
+      preventDefault() {}
+    });
+
+    controller.bindAll({
+      ArrowLeft: () => fired.push('fuel-left'),
+      ArrowRight: () => fired.push('fuel-right'),
+      c: () => fired.push('currency-tap'),
+      'C+ArrowLeft': () => fired.push('currency-left'),
+      'C+ArrowRight': () => fired.push('currency-right'),
+      u: () => fired.push('unit-tap'),
+      'U+ArrowLeft': () => fired.push('unit-left'),
+      'U+ArrowRight': () => fired.push('unit-right')
+    });
+
+    // 1. Clean tap on [C] (keydown + keyup without arrows) -> fires 'currency-tap'
+    controller.handleKeyDown(baseEvent('c'));
+    assert.deepEqual(fired, []);
+    controller.handleKeyUp(baseEvent('c'));
+    assert.deepEqual(fired, ['currency-tap']);
+
+    // 2. Hold [C] + press [ArrowLeft] then [ArrowRight], then release [C]
+    //    -> fires ONLY 'currency-left' and 'currency-right' (never 'fuel-left', 'fuel-right', or 'currency-tap')
+    fired.length = 0;
+    controller.handleKeyDown(baseEvent('c'));
+    controller.handleKeyDown(baseEvent('ArrowLeft'));
+    controller.handleKeyDown(baseEvent('ArrowRight'));
+    controller.handleKeyUp(baseEvent('c'));
+    assert.deepEqual(fired, ['currency-left', 'currency-right']);
+
+    // 3. Hold [U] + press [ArrowLeft], then release [U]
+    //    -> fires ONLY 'unit-left'
+    fired.length = 0;
+    controller.handleKeyDown(baseEvent('u'));
+    controller.handleKeyDown(baseEvent('ArrowLeft'));
+    controller.handleKeyUp(baseEvent('u'));
+    assert.deepEqual(fired, ['unit-left']);
+  });
+});

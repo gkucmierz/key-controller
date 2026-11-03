@@ -1,0 +1,47 @@
+{
+  "name": "@gkucmierz/key-controller",
+  "version": "1.0.0",
+  "description": "Smart DOM focus-aware keyboard shortcut front-controller with automatic used-modifier collision resolution (ignoreUsedKeyModifiers) for Vue 3 and vanilla JS apps.",
+  "type": "module",
+  "main": "./src/index.js",
+  "module": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "import": "./src/index.js",
+      "default": "./src/index.js"
+    }
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "dev": "node --watch tests/key-controller.test.js --port 39390",
+    "test": "node --test tests/*.test.js",
+    "test:unit": "node --test tests/*.test.js"
+  },
+  "keywords": [
+    "keyboard",
+    "shortcuts",
+    "keybindings",
+    "hotkeys",
+    "front-controller",
+    "focus-guard",
+    "modifiers",
+    "vue3",
+    "nano-ui"
+  ],
+  "author": "Grzegorz Kućmierz <gkucmierz@gmail.com> (https://7u.pl)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://gitea.7u.pl/gkucmierz/key-controller.git"
+  },
+  "homepage": "https://gitea.7u.pl/gkucmierz/key-controller",
+  "publishConfig": {
+    "access": "public"
+  }
+}
