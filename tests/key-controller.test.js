@@ -150,4 +150,77 @@ describe('@gkucmierz/key-controller', () => {
     controller.handleKeyUp(baseEvent('u'));
     assert.deepEqual(fired, ['unit-left']);
   });
+
+  it('implements DOM-like bubbling (input/textarea captures first -> local tool LIFO -> root app fallback)', () => {
+    const controller = createKeyController({ target: null });
+    const fired = [];
+
+    // 1. Root application mounts first and registers global 't' (toggleTheme)
+    controller.on('t', () => {
+      fired.push('root-theme-toggle');
+    });
+
+    // 2. When focus is inside <input type="text"> or <textarea>, 't' is captured by the text field
+    controller.handleKeyDown({
+      key: 't',
+      shiftKey: false,
+      ctrlKey: false,
+      altKey: false,
+      metaKey: false,
+      target: { tagName: 'INPUT', type: 'text' },
+      preventDefault() {}
+    });
+    assert.deepEqual(fired, []);
+
+    // 3. When focus is on the modal/body (or a sub-view that does not claim 't'), 't' bubbles down to root app
+    controller.handleKeyDown({
+      key: 't',
+      shiftKey: false,
+      ctrlKey: false,
+      altKey: false,
+      metaKey: false,
+      target: { tagName: 'DIV', className: 'nano-modal-overlay' },
+      preventDefault() {}
+    });
+    assert.deepEqual(fired, ['root-theme-toggle']);
+
+    // 4. If a local tool mounts later and registers a more specific 't' handler while active:
+    //    - when active, the local tool consumes 't' first (stopping propagation to root)
+    //    - when inactive (enabled() === false or returns false), 't' bubbles down to root app!
+    let localToolActive = true;
+    const offLocal = controller.on(
+      't',
+      () => {
+        fired.push('local-tool-t');
+      },
+      { enabled: () => localToolActive }
+    );
+
+    fired.length = 0;
+    controller.handleKeyDown({
+      key: 't',
+      shiftKey: false,
+      ctrlKey: false,
+      altKey: false,
+      metaKey: false,
+      target: { tagName: 'BODY' },
+      preventDefault() {}
+    });
+    assert.deepEqual(fired, ['local-tool-t']);
+
+    localToolActive = false;
+    fired.length = 0;
+    controller.handleKeyDown({
+      key: 't',
+      shiftKey: false,
+      ctrlKey: false,
+      altKey: false,
+      metaKey: false,
+      target: { tagName: 'BODY' },
+      preventDefault() {}
+    });
+    assert.deepEqual(fired, ['root-theme-toggle']);
+
+    offLocal();
+  });
 });
