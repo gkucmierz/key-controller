@@ -230,12 +230,17 @@ export const createKeyController = ({ target = typeof window !== 'undefined' ? w
       ? hasSpecificModifierBinding(eventKey, shift, ctrl, alt, meta, activeHeldKeys)
       : false;
 
-    for (const b of bindings) {
+    // Iterate in LIFO order (innermost / most-recently mounted local tool first,
+    // bubbling down to outermost / root application bindings last).
+    const orderedBindings = [...bindings].reverse();
+
+    for (const b of orderedBindings) {
       if (b.key !== eventKey) continue;
       if (b.enabled && b.enabled() === false) continue;
       if (!b.allowRepeat && e.repeat) continue;
 
-      // Escape is allowed inside editable inputs unless allowInInput is explicitly false
+      // Editable text controls (<input type="text">, <textarea>, contenteditable) capture
+      // typing keys first; only Escape or bindings with allowInInput/allowInEditable pass.
       if (inEditableText && !b.allowInInput && eventKey !== 'escape') continue;
       if (isNativeControlConflict(domTarget, eventKey)) continue;
 
@@ -263,7 +268,12 @@ export const createKeyController = ({ target = typeof window !== 'undefined' ? w
       if (b.preventDefault !== false && typeof e.preventDefault === 'function') {
         e.preventDefault();
       }
-      b.handler(e);
+      const result = b.handler(e);
+      // Bubbling semantics: if the local/innermost handler returns `false` (or sets `bubble: true`),
+      // allow the key event to continue bubbling down to parent/global bindings; otherwise stop here.
+      if (result !== false && !b.bubble && b.stopPropagation !== false) {
+        break;
+      }
     }
   };
 
@@ -278,13 +288,17 @@ export const createKeyController = ({ target = typeof window !== 'undefined' ? w
 
     // Clean single-key tap (released without pressing any chord key while held)
     if (!st.chordUsed) {
-      for (const b of bindings) {
+      const orderedBindings = [...bindings].reverse();
+      for (const b of orderedBindings) {
         if (b.key !== eventKey) continue;
         if (b.heldKeys.length > 0 || b.shift || b.ctrl || b.alt || b.meta) continue;
         if (b.enabled && b.enabled() === false) continue;
         if (st.inEditableText && !b.allowInInput && eventKey !== 'escape') continue;
         if (isNativeControlConflict(st.domTarget, eventKey)) continue;
-        b.handler(e);
+        const result = b.handler(e);
+        if (result !== false && !b.bubble && b.stopPropagation !== false) {
+          break;
+        }
       }
     }
   };
@@ -325,9 +339,11 @@ export const createKeyController = ({ target = typeof window !== 'undefined' ? w
         handler,
         ignoreUsedKeyModifiers: options.ignoreUsedKeyModifiers !== false,
         strictModifiers: Boolean(options.strictModifiers),
-        allowInInput: Boolean(options.allowInInput),
+        allowInInput: Boolean(options.allowInInput || options.allowInEditable),
         allowRepeat: Boolean(options.allowRepeat),
         preventDefault: options.preventDefault !== false,
+        bubble: Boolean(options.bubble),
+        stopPropagation: options.stopPropagation !== false,
         enabled: typeof options.enabled === 'function' ? options.enabled : null
       };
       bindings.add(entry);
@@ -381,14 +397,14 @@ export const createKeyController = ({ target = typeof window !== 'undefined' ? w
   };
 };
 
-// Shared singleton front-controller for app-wide shortcut coordination across components
-let _globalController = null;
+// Shared singleton front-controller for app-wide shortcut coordination across components & bundles
+const GLOBAL_KEY_CONTROLLER_SYMBOL = Symbol.for('@gkucmierz/key-controller.global');
 
 export const getGlobalKeyController = () => {
-  if (!_globalController) {
-    _globalController = createKeyController();
+  if (!globalThis[GLOBAL_KEY_CONTROLLER_SYMBOL]) {
+    globalThis[GLOBAL_KEY_CONTROLLER_SYMBOL] = createKeyController();
   }
-  return _globalController;
+  return globalThis[GLOBAL_KEY_CONTROLLER_SYMBOL];
 };
 
 export default createKeyController;
