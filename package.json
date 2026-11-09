@@ -1,6 +1,6 @@
 {
   "name": "@gkucmierz/key-controller",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Smart DOM focus-aware keyboard shortcut front-controller with automatic used-modifier collision resolution (ignoreUsedKeyModifiers) for Vue 3 and vanilla JS apps.",
   "type": "module",
   "main": "./src/index.js",
