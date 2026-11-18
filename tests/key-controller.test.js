@@ -18,11 +18,44 @@ describe('@gkucmierz/key-controller', () => {
     assert.equal(isEditableTextTarget({ isContentEditable: true }), true);
   });
 
-  it('guards native control activation keys (Space on checkbox/button, Arrows on range slider)', () => {
+  it('guards native control activation keys (Space on checkbox/button, Arrows on range slider, while allowing Space on range slider & canvas)', () => {
     assert.equal(isNativeControlConflict({ tagName: 'INPUT', type: 'checkbox' }, ' '), true);
+    assert.equal(isNativeControlConflict({ tagName: 'BUTTON' }, ' '), true);
+    assert.equal(isNativeControlConflict({ tagName: 'INPUT', type: 'range' }, ' '), false);
+    assert.equal(isNativeControlConflict({ tagName: 'DIV' }, ' '), false);
     assert.equal(isNativeControlConflict({ tagName: 'INPUT', type: 'checkbox' }, 'w'), false);
     assert.equal(isNativeControlConflict({ tagName: 'INPUT', type: 'range' }, 'arrowleft'), true);
     assert.equal(isNativeControlConflict({ tagName: 'INPUT', type: 'checkbox' }, 'arrowleft'), false);
+  });
+
+  it('parses and dispatches literal Space (" ") and "Space" combos without .trim() stripping " " to empty string', () => {
+    assert.equal(parseKeyCombo(' ').key, ' ');
+    assert.equal(parseKeyCombo('Space').key, ' ');
+
+    const controller = createKeyController({ target: null });
+    let jumps = 0;
+    controller.on(' ', () => {
+      jumps += 1;
+    });
+    controller.handleKeyDown({
+      key: ' ',
+      shiftKey: false,
+      ctrlKey: false,
+      altKey: false,
+      metaKey: false,
+      target: { tagName: 'DIV' },
+      preventDefault() {}
+    });
+    controller.handleKeyDown({
+      key: ' ',
+      shiftKey: false,
+      ctrlKey: false,
+      altKey: false,
+      metaKey: false,
+      target: { tagName: 'INPUT', type: 'range' },
+      preventDefault() {}
+    });
+    assert.equal(jumps, 2);
   });
 
   it('parses key combos with native and held-key modifiers cleanly', () => {
