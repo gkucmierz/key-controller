@@ -56,7 +56,7 @@ export const isNativeControlConflict = (target, normalizedKey) => {
 
   if (normalizedKey === ' ' || normalizedKey === 'space' || normalizedKey === 'enter') {
     if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY') return true;
-    if (tag === 'INPUT' && NON_TEXT_INPUT_TYPES.has(type)) return true;
+    if (tag === 'INPUT' && NON_TEXT_INPUT_TYPES.has(type) && type !== 'range') return true;
     if (role === 'button' || role === 'switch' || role === 'checkbox') return true;
   }
 
@@ -70,7 +70,9 @@ export const isNativeControlConflict = (target, normalizedKey) => {
 };
 
 const normalizeKeyName = (rawKey) => {
-  const k = String(rawKey || '').trim().toLowerCase();
+  const rawStr = String(rawKey ?? '');
+  if (rawStr === ' ') return ' ';
+  const k = rawStr.trim().toLowerCase();
   if (k === 'space' || k === 'spacebar') return ' ';
   if (k === 'esc') return 'escape';
   if (k === 'left') return 'arrowleft';
@@ -90,14 +92,18 @@ const sameHeldKeys = (a, b) => {
 
 /**
  * Parses a key combo string such as:
- * - 'w', 'ArrowLeft', '?'
+ * - 'w', ' ', 'Space', 'ArrowLeft', '?'
  * - 'Shift+ArrowLeft', 'Ctrl+K'
  * - 'C+ArrowLeft', 'U+ArrowRight' (held-key chord modifiers)
  */
 export const parseKeyCombo = (combo) => {
-  const raw = String(combo || '').trim();
-  if (raw === '+' || raw === ' ') {
-    return { key: raw, shift: false, ctrl: false, alt: false, meta: false, heldKeys: [] };
+  const rawStr = String(combo ?? '');
+  if (rawStr === ' ') {
+    return { key: ' ', shift: false, ctrl: false, alt: false, meta: false, heldKeys: [] };
+  }
+  const raw = rawStr.trim();
+  if (raw === '+') {
+    return { key: '+', shift: false, ctrl: false, alt: false, meta: false, heldKeys: [] };
   }
 
   const parts = raw.split('+').map((p) => p.trim()).filter(Boolean);
