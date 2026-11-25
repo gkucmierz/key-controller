@@ -161,10 +161,139 @@ export const parseKeyCombo = (combo) => {
  *   (`'C+ArrowLeft'`), tapping `'c'` fires `'c'` on release (`keyup`), while holding `'c'` + `'ArrowLeft'`
  *   fires only `'C+ArrowLeft'` without triggering standalone `'c'` or plain `'ArrowLeft'`.
  */
-export const createKeyController = ({ target = typeof window !== 'undefined' ? window : null } = {}) => {
+const MODIFIER_ONLY_KEYS = new Set(['shift', 'control', 'alt', 'meta', 'capslock', 'dead', 'process']);
+
+export const createKeyController = ({
+  target = typeof window !== 'undefined' ? window : null,
+  now = () => Date.now()
+} = {}) => {
   const bindings = new Set();
+  const sequenceBindings = new Set();
   const heldKeyState = new Map();
+  let seqBuffer = '';
+  let seqLastTs = 0;
   let isListening = false;
+
+  const resetSequenceBuffer = () => {
+    seqBuffer = '';
+    seqLastTs = 0;
+  };
+
+  const getActiveSequenceEntries = (inEditableText) => {
+    const active = [];
+    for (const entry of sequenceBindings) {
+      if (entry.enabled && entry.enabled() === false) continue;
+      if (inEditableText && !entry.allowInInput) continue;
+      active.push(entry);
+    }
+    return active;
+  };
+
+  const handleSequenceKeyDown = (e, eventKey, inEditableText, ctrl, alt, meta) => {
+    if (sequenceBindings.size === 0) return false;
+
+    const activeEntries = getActiveSequenceEntries(inEditableText);
+    if (activeEntries.length === 0) {
+      resetSequenceBuffer();
+      return false;
+    }
+
+    if (eventKey === 'escape') {
+      if (seqBuffer.length > 0) {
+        resetSequenceBuffer();
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        return true;
+      }
+      return false;
+    }
+
+    if (ctrl || alt || meta) {
+      resetSequenceBuffer();
+      return false;
+    }
+
+    if (MODIFIER_ONLY_KEYS.has(eventKey)) {
+      return false;
+    }
+
+    const rawChar = String(e.key ?? '');
+    if (rawChar.length !== 1) {
+      resetSequenceBuffer();
+      return false;
+    }
+
+    if (e.repeat) {
+      return seqBuffer.length > 0;
+    }
+
+    const ts = Number(now());
+    const maxTimeout = activeEntries.reduce((acc, entry) => Math.max(acc, entry.timeoutMs), 0);
+    if (seqBuffer.length > 0 && ts - seqLastTs > maxTimeout) {
+      resetSequenceBuffer();
+    }
+
+    const char = rawChar.toLowerCase();
+    const candidate = seqBuffer + char;
+
+    const exactMatches = [];
+    const prefixMatches = [];
+    for (const entry of activeEntries) {
+      if (seqBuffer.length > 0 && ts - seqLastTs > entry.timeoutMs) continue;
+      if (entry.sequence === candidate) {
+        exactMatches.push(entry);
+      } else if (entry.sequence.startsWith(candidate) && entry.sequence.length > candidate.length) {
+        prefixMatches.push(entry);
+      }
+    }
+
+    if (exactMatches.length > 0) {
+      resetSequenceBuffer();
+      const orderedMatches = [...exactMatches].reverse();
+      for (const entry of orderedMatches) {
+        if (entry.preventDefault !== false && typeof e.preventDefault === 'function') {
+          e.preventDefault();
+        }
+        const result = entry.handler(e);
+        if (result !== false && !entry.bubble && entry.stopPropagation !== false) {
+          break;
+        }
+      }
+      return true;
+    }
+
+    if (prefixMatches.length > 0) {
+      seqBuffer = candidate;
+      seqLastTs = ts;
+      const shouldSuppress = prefixMatches.some((entry) => entry.suppressShortcuts !== false);
+      if (shouldSuppress) {
+        if (prefixMatches.some((entry) => entry.preventDefault !== false) && typeof e.preventDefault === 'function') {
+          e.preventDefault();
+        }
+        return true;
+      }
+      return false;
+    }
+
+    if (seqBuffer.length > 0) {
+      resetSequenceBuffer();
+      const freshPrefix = activeEntries.filter(
+        (entry) => entry.sequence.startsWith(char) && entry.sequence.length > 1
+      );
+      if (freshPrefix.length > 0) {
+        seqBuffer = char;
+        seqLastTs = ts;
+        const shouldSuppress = freshPrefix.some((entry) => entry.suppressShortcuts !== false);
+        if (shouldSuppress) {
+          if (freshPrefix.some((entry) => entry.preventDefault !== false) && typeof e.preventDefault === 'function') {
+            e.preventDefault();
+          }
+          return true;
+        }
+      }
+    }
+
+    return false;
+  };
 
   const isKeyUsedAsModifier = (key) => {
     for (const b of bindings) {
@@ -202,6 +331,10 @@ export const createKeyController = ({ target = typeof window !== 'undefined' ? w
     const ctrl = Boolean(e.ctrlKey);
     const alt = Boolean(e.altKey);
     const meta = Boolean(e.metaKey);
+
+    if (handleSequenceKeyDown(e, eventKey, inEditableText, ctrl, alt, meta)) {
+      return;
+    }
 
     // If this key is currently held as a chord modifier, ignore keydown auto-repeat
     if (heldKeyState.has(eventKey)) {
@@ -311,6 +444,7 @@ export const createKeyController = ({ target = typeof window !== 'undefined' ? w
 
   const handleBlur = () => {
     heldKeyState.clear();
+    resetSequenceBuffer();
   };
 
   const attach = () => {
@@ -327,6 +461,7 @@ export const createKeyController = ({ target = typeof window !== 'undefined' ? w
     target.removeEventListener('keyup', handleKeyUp);
     target.removeEventListener('blur', handleBlur);
     heldKeyState.clear();
+    resetSequenceBuffer();
     isListening = false;
   };
 
@@ -356,13 +491,55 @@ export const createKeyController = ({ target = typeof window !== 'undefined' ? w
       added.push(entry);
     }
 
-    if (bindings.size > 0) attach();
+    if (bindings.size + sequenceBindings.size > 0) attach();
 
     return () => {
       for (const entry of added) {
         bindings.delete(entry);
       }
-      if (bindings.size === 0) detach();
+      if (bindings.size + sequenceBindings.size === 0) detach();
+    };
+  };
+
+  /**
+   * Registers one or more typed character sequences (e.g. `'/cmd'`, `':mode'`, `'quad'`) to a handler.
+   * While a matching sequence prefix is in progress, single-key shortcuts are suppressed by default
+   * (`suppressShortcuts: true`) until completion, `Escape`, mismatch, or `timeoutMs` expiration.
+   * Returns an `off()` cleanup function.
+   */
+  const onSequence = (sequences, handler, options = {}) => {
+    const list = Array.isArray(sequences) ? sequences : [sequences];
+    const added = [];
+    const timeoutMs = Number.isFinite(Number(options.timeoutMs)) && Number(options.timeoutMs) > 0
+      ? Number(options.timeoutMs)
+      : 2000;
+
+    for (const rawSeq of list) {
+      const normalized = String(rawSeq ?? '').trim().toLowerCase();
+      if (!normalized) continue;
+      const entry = {
+        sequence: normalized,
+        handler,
+        timeoutMs,
+        suppressShortcuts: options.suppressShortcuts !== false,
+        allowInInput: Boolean(options.allowInInput || options.allowInEditable),
+        preventDefault: options.preventDefault !== false,
+        bubble: Boolean(options.bubble),
+        stopPropagation: options.stopPropagation !== false,
+        enabled: typeof options.enabled === 'function' ? options.enabled : null
+      };
+      sequenceBindings.add(entry);
+      added.push(entry);
+    }
+
+    if (bindings.size + sequenceBindings.size > 0) attach();
+
+    return () => {
+      for (const entry of added) {
+        sequenceBindings.delete(entry);
+      }
+      if (sequenceBindings.size === 0) resetSequenceBuffer();
+      if (bindings.size + sequenceBindings.size === 0) detach();
     };
   };
 
@@ -386,19 +563,24 @@ export const createKeyController = ({ target = typeof window !== 'undefined' ? w
 
   const clear = () => {
     bindings.clear();
+    sequenceBindings.clear();
     heldKeyState.clear();
+    resetSequenceBuffer();
     detach();
   };
 
   return {
     on,
+    onSequence,
     bindAll,
     clear,
+    destroy: clear,
+    resetSequenceBuffer,
     handleKeyDown,
     handleKeyUp,
     handleBlur,
     get size() {
-      return bindings.size;
+      return bindings.size + sequenceBindings.size;
     }
   };
 };
