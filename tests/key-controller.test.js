@@ -256,4 +256,79 @@ describe('@gkucmierz/key-controller', () => {
 
     offLocal();
   });
+
+  it('recognizes multi-key sequences via onSequence() while suppressing colliding single-key shortcuts', () => {
+    let clock = 1000;
+    const controller = createKeyController({ target: null, now: () => clock });
+    const fired = [];
+    let preventedCount = 0;
+
+    controller.on('w', () => fired.push('single-w'));
+    controller.on('r', () => fired.push('single-r'));
+    controller.on('e', () => fired.push('single-e'));
+    controller.on('Escape', () => fired.push('escape-modal'));
+    const offSeq = controller.onSequence('/wire', () => fired.push('seq-wire'), { timeoutMs: 2000 });
+
+    const fireKey = (key, target = { tagName: 'CANVAS' }) => {
+      clock += 100;
+      controller.handleKeyDown({
+        key,
+        shiftKey: false,
+        ctrlKey: false,
+        altKey: false,
+        metaKey: false,
+        target,
+        preventDefault() {
+          preventedCount += 1;
+        }
+      });
+    };
+
+    // 1. Typing "/wire" triggers ONLY seq-wire (suppressing w, r, e and preventing Quick Find on "/")
+    for (const ch of ['/', 'w', 'i', 'r', 'e']) {
+      fireKey(ch);
+    }
+    assert.deepEqual(fired, ['seq-wire']);
+    assert.equal(preventedCount, 5);
+
+    // 2. Standalone single keys still fire immediately when no sequence prefix is active
+    fired.length = 0;
+    fireKey('w');
+    fireKey('r');
+    fireKey('e');
+    assert.deepEqual(fired, ['single-w', 'single-r', 'single-e']);
+
+    // 3. Typing "/wire" inside a text input / textarea is completely ignored
+    fired.length = 0;
+    for (const ch of ['/', 'w', 'i', 'r', 'e']) {
+      fireKey(ch, { tagName: 'TEXTAREA' });
+    }
+    assert.deepEqual(fired, []);
+
+    // 4. Timeout expiration resets sequence buffer so subsequent "w" runs normally
+    fired.length = 0;
+    fireKey('/');
+    clock += 2500;
+    fireKey('w');
+    assert.deepEqual(fired, ['single-w']);
+
+    // 5. Escape cancels an active "/" prefix without closing underlying modals, then works normally once clear
+    fired.length = 0;
+    fireKey('/');
+    fireKey('w');
+    fireKey('Escape');
+    assert.deepEqual(fired, []);
+    fireKey('Escape');
+    assert.deepEqual(fired, ['escape-modal']);
+
+    // 6. Repeated leader ("//wire") recovers cleanly
+    fired.length = 0;
+    for (const ch of ['/', '/', 'w', 'i', 'r', 'e']) {
+      fireKey(ch);
+    }
+    assert.deepEqual(fired, ['seq-wire']);
+
+    offSeq();
+    assert.equal(controller.size, 4);
+  });
 });
