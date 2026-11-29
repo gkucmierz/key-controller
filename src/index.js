@@ -595,4 +595,5 @@ export const getGlobalKeyController = () => {
   return globalThis[GLOBAL_KEY_CONTROLLER_SYMBOL];
 };
 
+export { TRI_STATE, TRI_STATE_NAMES, createTriStateKey } from './triStateKey.js';
 export default createKeyController;
