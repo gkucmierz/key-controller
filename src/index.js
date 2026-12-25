@@ -48,16 +48,36 @@ export const isEditableTextTarget = (target) => {
  * - Space / Enter on focused buttons, checkboxes (switches), radios, or links
  * - Arrow keys on focused range sliders or radio groups
  */
+const NATIVE_SPACE_ROLES = new Set([
+  'button',
+  'switch',
+  'checkbox',
+  'option',
+  'radio',
+  'tab',
+  'menuitem',
+  'gridcell'
+]);
+
+const NATIVE_SPACE_ANCESTOR_SELECTOR =
+  'button, a[href], summary, [role="button"], [role="switch"], [role="checkbox"], [role="option"], [role="radio"], [role="tab"], [role="menuitem"], [role="gridcell"]';
+
 export const isNativeControlConflict = (target, normalizedKey) => {
-  if (!target || typeof target !== 'object') return false;
+  if (!target || Object(target) !== target) return false;
   const tag = String(target.tagName || '').toUpperCase();
   const type = tag === 'INPUT' ? String(target.type || '').toLowerCase() : '';
-  const role = typeof target.getAttribute === 'function' ? String(target.getAttribute('role') || '') : '';
+  const role =
+    Boolean(target.getAttribute && target.getAttribute.call)
+      ? String(target.getAttribute('role') || '').toLowerCase()
+      : '';
 
   if (normalizedKey === ' ' || normalizedKey === 'space' || normalizedKey === 'enter') {
     if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY') return true;
     if (tag === 'INPUT' && NON_TEXT_INPUT_TYPES.has(type) && type !== 'range') return true;
-    if (role === 'button' || role === 'switch' || role === 'checkbox') return true;
+    if (NATIVE_SPACE_ROLES.has(role)) return true;
+    if (Boolean(target.closest && target.closest.call) && target.closest(NATIVE_SPACE_ANCESTOR_SELECTOR)) {
+      return true;
+    }
   }
 
   if (ARROW_KEYS.has(normalizedKey)) {
