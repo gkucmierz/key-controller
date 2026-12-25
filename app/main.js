@@ -27,10 +27,11 @@ const state = {
   rangeIdx: 1,
   currencyIdx: 0,
   unitIdx: 0,
-  wireframe: false,
+  gridOverlay: false,
   fsmState: TRI_STATE.IDLE,
   fsmReason: 'init',
   copiedInstall: false,
+  copiedSnippet: false,
   heldDisplay: new Set(),
   logs: []
 };
@@ -161,20 +162,45 @@ keys.bindAll({
   'C+ArrowRight': () => cycleCurrency(1)
 });
 
-// 3. Multi-key secret sequence (suppresses colliding W / R / E shortcuts)
-keys.onSequence('/wire', () => toggleWireframe(), { timeoutMs: 2000 });
+// 3. Multi-key command sequence (suppresses colliding G / R / I / D shortcuts)
+keys.onSequence('/grid', () => toggleGridOverlay(), { timeoutMs: 2000 });
 
 // 4. Deterministic Tri-State FSM: IDLE (0) -> HOLD (1) -> LATCH (2)
 const boost = createTriStateKey({ key: 'Shift', onChange: (s) => setBoost(s) });`;
+
+const JS_KEYWORDS = new Set(['import', 'from', 'const', 'let', 'var', 'return', 'function', 'true', 'false', 'null']);
+
+const highlightJs = (code) => {
+  const tokenRe = /(\/\/[^\n]*|'(?:\\.|[^'\\])*'|\b\d+(?:\.\d+)?\b|[A-Za-z_$][\w$]*(?=\s*\()|[A-Za-z_$][\w$]*(?=\s*:)|\b[A-Za-z_$][\w$]*\b|=>)/g;
+  let out = '';
+  let last = 0;
+  let m;
+  while ((m = tokenRe.exec(code)) !== null) {
+    if (m.index > last) out += escHtml(code.slice(last, m.index));
+    const tok = m[0];
+    let cls = '';
+    if (tok.startsWith('//')) cls = 'kc-syn-comment';
+    else if (tok.startsWith("'")) cls = 'kc-syn-string';
+    else if (tok === '=>' || JS_KEYWORDS.has(tok)) cls = 'kc-syn-keyword';
+    else if (/^\d/.test(tok)) cls = 'kc-syn-number';
+    else if (code.slice(tokenRe.lastIndex).match(/^\s*\(/)) cls = 'kc-syn-fn';
+    else if (code.slice(tokenRe.lastIndex).match(/^\s*:/)) cls = 'kc-syn-prop';
+    out += cls ? `<span class="${cls}">${escHtml(tok)}</span>` : escHtml(tok);
+    last = tokenRe.lastIndex;
+  }
+  if (last < code.length) out += escHtml(code.slice(last));
+  return out;
+};
 
 const API_ROWS = [
   ['getGlobalKeyController()', 'Singleton', 'Shared Symbol.for() controller across components and bundles with LIFO bubbling'],
   ['createKeyController(opts)', 'Factory', 'Isolated instance with optional custom target and injectable now() clock'],
   ['on(combo, fn, opts)', 'Binding', 'Supports Space, Shift+ArrowLeft, held chords C+ArrowRight, enabled(), allowInInput'],
-  ['onSequence(seq, fn, opts)', 'Sequence', 'Multi-key command buffer (e.g. "/wire") suppressing single-key collisions'],
+  ['onSequence(seq, fn, opts)', 'Sequence', 'Multi-key command buffer (e.g. "/grid") suppressing single-key collisions'],
   ['bindAll(map, opts)', 'Batch', 'Registers a dictionary of shortcuts and returns one combined unsubscribe fn'],
   ['createTriStateKey(opts)', 'FSM', 'Zero-DOM 3-state machine: IDLE (0) -> HOLD (1) -> LATCH (2) with clean step-down'],
   ['isEditableTextTarget(el)', 'Guard', 'True only on text/search/number inputs, textarea, select, contenteditable'],
+  ['isKeyAcceptedByEditableTarget(el, e)', 'Guard', 'Detects format-restricted inputs (type="number", pattern, inputmode) so rejected keys like Space bubble up'],
   ['isNativeControlConflict(el, k)', 'Guard', 'Protects Space/Enter on buttons, links, switches, options, and nested children']
 ];
 
@@ -370,15 +396,17 @@ function render() {
           <div class="kc-panel">
             <div class="kc-card-head">
               <span class="kc-panel-label">${escHtml(L.seqBoxTitle)}</span>
-              <button type="button" class="kc-btn" id="kc-reset-wire">${escHtml(L.seqReset)}</button>
+              <button type="button" class="kc-btn" id="kc-reset-grid">${escHtml(L.seqReset)}</button>
             </div>
-            <div class="kc-wire-preview ${state.wireframe ? 'is-wire' : ''}">
-              <span class="mono" style="font-weight: 700;">${escHtml(state.wireframe ? L.seqStateOn : L.seqStateOff)}</span>
-              <svg width="36" height="36" viewBox="0 0 24 24" fill="${state.wireframe ? 'none' : 'currentColor'}" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
-                <polygon points="12,2.5 20,7 20,17 12,21.5 4,17 4,7" fill-opacity="${state.wireframe ? '0' : '0.18'}" />
-                <polyline points="4,7 12,11.5 20,7" fill="none" />
-                <line x1="12" y1="11.5" x2="12" y2="21.5" />
-                ${state.wireframe ? '<line x1="12" y1="2.5" x2="12" y2="11.5" stroke-dasharray="2 2"/>' : ''}
+            <div class="kc-grid-preview ${state.gridOverlay ? 'is-grid' : ''}">
+              <span class="mono" style="font-weight: 700;">${escHtml(state.gridOverlay ? L.seqStateOn : L.seqStateOff)}</span>
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="2.5" fill="currentColor" fill-opacity="${state.gridOverlay ? '0.08' : '0.18'}" />
+                ${
+                  state.gridOverlay
+                    ? '<line x1="9" y1="3" x2="9" y2="21" /><line x1="15" y1="3" x2="15" y2="21" /><line x1="3" y1="9" x2="21" y2="9" /><line x1="3" y1="15" x2="21" y2="15" />'
+                    : '<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" fill-opacity="0.22" />'
+                }
               </svg>
             </div>
           </div>
@@ -400,7 +428,13 @@ function render() {
         <div class="kc-card-head">
           <h2>${escHtml(L.apiTitle)}</h2>
         </div>
-        <pre class="kc-code"><code>${escHtml(QUICKSTART_SNIPPET)}</code></pre>
+        <div class="kc-code-wrap">
+          <div class="kc-code-bar">
+            <span class="kc-code-lang mono">JavaScript (ESM)</span>
+            <button type="button" class="kc-btn kc-code-copy" id="kc-copy-snippet">${escHtml(state.copiedSnippet ? L.installCopied : L.installCopy)}</button>
+          </div>
+          <pre class="kc-code"><code>${highlightJs(QUICKSTART_SNIPPET)}</code></pre>
+        </div>
         <div class="kc-table-wrap">
           <table class="kc-table">
             <thead>
@@ -501,9 +535,22 @@ function render() {
     state.localScopeActive = !state.localScopeActive;
     render();
   });
-  document.getElementById('kc-reset-wire')?.addEventListener('click', () => {
-    state.wireframe = false;
+  document.getElementById('kc-reset-grid')?.addEventListener('click', () => {
+    state.gridOverlay = false;
     render();
+  });
+  document.getElementById('kc-copy-snippet')?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard?.writeText(QUICKSTART_SNIPPET);
+      state.copiedSnippet = true;
+      render();
+      setTimeout(() => {
+        state.copiedSnippet = false;
+        render();
+      }, 1500);
+    } catch {
+      // Clipboard unavailable in restricted context
+    }
   });
   document.getElementById('kc-copy-install')?.addEventListener('click', async () => {
     try {
@@ -639,12 +686,12 @@ keys.on(
   { enabled: () => state.localScopeActive && !state.showHelp }
 );
 
-// Multi-key sequence (/wire)
+// Multi-key command sequence (/grid)
 keys.onSequence(
-  '/wire',
+  '/grid',
   () => {
-    state.wireframe = !state.wireframe;
-    pushLog('/wire', describeTarget(document.activeElement), 'SEQUENCE', 'matched', `Wireframe → ${state.wireframe ? 'ON' : 'OFF'}`);
+    state.gridOverlay = !state.gridOverlay;
+    pushLog('/grid', describeTarget(document.activeElement), 'SEQUENCE', 'matched', `Grid Overlay → ${state.gridOverlay ? 'ON' : 'OFF'}`);
     render();
   },
   { timeoutMs: 2000 }
