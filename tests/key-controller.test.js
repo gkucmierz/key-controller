@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   createKeyController,
   isEditableTextTarget,
+  isKeyAcceptedByEditableTarget,
   isNativeControlConflict,
   parseKeyCombo
 } from '../src/index.js';
@@ -56,6 +57,112 @@ describe('@gkucmierz/key-controller', () => {
       preventDefault() {}
     });
     assert.equal(jumps, 2);
+  });
+
+  it('bubbles disallowed keys (Space, letters) out of numeric and restricted-format inputs while capturing valid characters', () => {
+    const numberInput = { tagName: 'INPUT', type: 'number' };
+    const digitPatternInput = { tagName: 'INPUT', type: 'text', inputMode: 'numeric', pattern: '[0-9]*' };
+    const kwMaskedInput = {
+      tagName: 'INPUT',
+      type: 'text',
+      getAttribute: (k) => (k === 'data-key-accept' ? '^(?:[0-9]|-)$' : null)
+    };
+    const plainTextInput = { tagName: 'INPUT', type: 'text' };
+
+    // Format acceptability checks
+    assert.equal(isKeyAcceptedByEditableTarget(numberInput, '5'), true);
+    assert.equal(isKeyAcceptedByEditableTarget(numberInput, 'e'), true);
+    assert.equal(isKeyAcceptedByEditableTarget(numberInput, ' '), false);
+    assert.equal(isKeyAcceptedByEditableTarget(numberInput, 'l'), false);
+    assert.equal(isKeyAcceptedByEditableTarget(digitPatternInput, '9'), true);
+    assert.equal(isKeyAcceptedByEditableTarget(digitPatternInput, ' '), false);
+    assert.equal(isKeyAcceptedByEditableTarget(digitPatternInput, 't'), false);
+    assert.equal(isKeyAcceptedByEditableTarget(kwMaskedInput, '4'), true);
+    assert.equal(isKeyAcceptedByEditableTarget(kwMaskedInput, '-'), true);
+    assert.equal(isKeyAcceptedByEditableTarget(kwMaskedInput, ' '), false);
+    assert.equal(isKeyAcceptedByEditableTarget(kwMaskedInput, 'l'), false);
+    assert.equal(isKeyAcceptedByEditableTarget(plainTextInput, ' '), true);
+    assert.equal(isKeyAcceptedByEditableTarget(plainTextInput, 'l'), true);
+
+    const controller = createKeyController({ target: null });
+    const fired = [];
+    controller.on('Space', () => fired.push('roll'));
+    controller.on('l', () => fired.push('lang'));
+
+    const fire = (key, target) =>
+      controller.handleKeyDown({
+        key,
+        shiftKey: false,
+        ctrlKey: false,
+        altKey: false,
+        metaKey: false,
+        target,
+        preventDefault() {}
+      });
+
+    // Space & L bubble out of number / pattern / masked inputs
+    fire(' ', numberInput);
+    fire('l', numberInput);
+    fire(' ', digitPatternInput);
+    fire(' ', kwMaskedInput);
+    fire('l', kwMaskedInput);
+    // Plain text input still captures both Space and L
+    fire(' ', plainTextInput);
+    fire('l', plainTextInput);
+
+    assert.deepEqual(fired, ['roll', 'lang', 'roll', 'roll', 'lang']);
+    controller.destroy();
+  });
+
+  it('bubbles ignored Space from custom JS-validated <input> when value remains unchanged after input tick', async () => {
+    const controller = createKeyController({ target: null });
+    let rolls = 0;
+    controller.on('Space', () => {
+      rolls += 1;
+    });
+
+    // Plain <input type="text"> with no pattern/data-key-accept whose value does NOT change (JS validator rejected Space)
+    const customValidatedInput = {
+      tagName: 'INPUT',
+      type: 'text',
+      value: '15',
+      selectionStart: 2,
+      selectionEnd: 2
+    };
+    controller.handleKeyDown({
+      key: ' ',
+      shiftKey: false,
+      ctrlKey: false,
+      altKey: false,
+      metaKey: false,
+      target: customValidatedInput,
+      preventDefault() {}
+    });
+
+    // Plain <input type="text"> that DOES accept Space (browser inserts ' ' synchronously after keydown)
+    const normalTextInput = {
+      tagName: 'INPUT',
+      type: 'text',
+      value: '2d6',
+      selectionStart: 3,
+      selectionEnd: 3
+    };
+    controller.handleKeyDown({
+      key: ' ',
+      shiftKey: false,
+      ctrlKey: false,
+      altKey: false,
+      metaKey: false,
+      target: normalTextInput,
+      preventDefault() {}
+    });
+    normalTextInput.value = '2d6 ';
+    normalTextInput.selectionStart = 4;
+    normalTextInput.selectionEnd = 4;
+
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(rolls, 1);
+    controller.destroy();
   });
 
   it('parses key combos with native and held-key modifiers cleanly', () => {
