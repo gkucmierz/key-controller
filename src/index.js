@@ -28,7 +28,7 @@ const ARROW_KEYS = new Set(['arrowleft', 'arrowright', 'arrowup', 'arrowdown']);
  * so single-key shortcuts ([W], [L], [T], [?], [←/→]) continue to work!
  */
 export const isEditableTextTarget = (target) => {
-  if (!target || typeof target !== 'object') return false;
+  if (!target || Object(target) !== target) return false;
   if (target.isContentEditable || target.contentEditable === 'true') return true;
 
   const tag = String(target.tagName || '').toUpperCase();
@@ -41,6 +41,87 @@ export const isEditableTextTarget = (target) => {
     return !target.readOnly && !target.disabled;
   }
   return false;
+};
+
+const readTargetAttr = (target, name) => {
+  if (Boolean(target?.getAttribute && target.getAttribute.call)) {
+    return target.getAttribute(name);
+  }
+  return target?.[name] ?? null;
+};
+
+const compileSingleCharPattern = (patternStr) => {
+  const src = String(patternStr || '').trim();
+  if (!src) return null;
+  const unanchored = src.replace(/^\^/, '').replace(/\$$/, '');
+  if (/^\[(?:\\.|[^\]\\])+\](?:[*+?]|{\d+(?:,\d*)?})?$/.test(unanchored)) {
+    const classPart = unanchored.replace(/(?:[*+?]|{\d+(?:,\d*)?})$/, '');
+    try {
+      return new RegExp(`^${classPart}$`);
+    } catch {
+      return null;
+    }
+  }
+  if (/^\\d(?:[*+?]|{\d+(?:,\d*)?})?$/.test(unanchored)) {
+    return /^[0-9]$/;
+  }
+  return null;
+};
+
+/**
+ * Returns `false` when a focused editable `<input>` has a restricted format
+ * (`data-key-accept`, `pattern`, `type="number"`, `type="email"`, `type="url"`,
+ * `inputmode="numeric"`, or `inputmode="decimal"`) that CANNOT accept `rawKey`.
+ * Disallowed keys (e.g. `Space` or letters in a numeric / masked input) are ignored
+ * by the input and bubble up to parent/global shortcuts in `key-controller`.
+ */
+export const isKeyAcceptedByEditableTarget = (target, rawKey) => {
+  if (!target || Object(target) !== target) return true;
+  const ch = String(rawKey ?? '');
+  if (ch.length !== 1) return true;
+
+  const tag = String(target.tagName || '').toUpperCase();
+  if (tag !== 'INPUT') return true;
+
+  const keyAcceptAttr = readTargetAttr(target, 'data-key-accept');
+  if (keyAcceptAttr) {
+    try {
+      return new RegExp(keyAcceptAttr).test(ch);
+    } catch {
+      // ignore invalid regex
+    }
+  }
+
+  const patternAttr = readTargetAttr(target, 'pattern');
+  if (patternAttr) {
+    const singleCharRe = compileSingleCharPattern(patternAttr);
+    if (singleCharRe) {
+      return singleCharRe.test(ch);
+    }
+    if (ch === ' ' && !/[ \t]|\\s/.test(String(patternAttr))) {
+      return false;
+    }
+  }
+
+  const type = String(target.type || 'text').toLowerCase();
+  if (type === 'number') {
+    return /^[0-9+\-.,eE]$/.test(ch);
+  }
+  if ((type === 'email' || type === 'url') && ch === ' ') {
+    return false;
+  }
+
+  const inputMode = String(
+    target.inputMode || readTargetAttr(target, 'inputmode') || ''
+  ).toLowerCase();
+  if (inputMode === 'numeric') {
+    return /^[0-9+-]$/.test(ch);
+  }
+  if (inputMode === 'decimal') {
+    return /^[0-9+\-.,]$/.test(ch);
+  }
+
+  return true;
 };
 
 /**
@@ -351,6 +432,8 @@ export const createKeyController = ({
 
     const domTarget = (typeof e.composedPath === 'function' && e.composedPath()[0]) || e.target;
     const inEditableText = isEditableTextTarget(domTarget);
+    const blockedByEditableInput =
+      inEditableText && isKeyAcceptedByEditableTarget(domTarget, e.key);
     const shift = Boolean(e.shiftKey);
     const ctrl = Boolean(e.ctrlKey);
     const alt = Boolean(e.altKey);
@@ -368,11 +451,11 @@ export const createKeyController = ({
     // If this key is registered as a held-key modifier (e.g. 'C' in 'C+ArrowLeft' or 'U' in 'U+ArrowRight')
     // and no other modifier is active, track it in `heldKeyState` and defer standalone tap to `keyup`.
     if (!shift && !ctrl && !alt && !meta && heldKeyState.size === 0 && isKeyUsedAsModifier(eventKey)) {
-      if (!inEditableText && !isNativeControlConflict(domTarget, eventKey)) {
+      if (!blockedByEditableInput && !isNativeControlConflict(domTarget, eventKey)) {
         heldKeyState.set(eventKey, {
           chordUsed: false,
           domTarget,
-          inEditableText
+          inEditableText: blockedByEditableInput
         });
         return;
       }
@@ -397,45 +480,84 @@ export const createKeyController = ({
     // bubbling down to outermost / root application bindings last).
     const orderedBindings = [...bindings].reverse();
 
-    for (const b of orderedBindings) {
-      if (b.key !== eventKey) continue;
-      if (b.enabled && b.enabled() === false) continue;
-      if (!b.allowRepeat && e.repeat) continue;
+    const dispatchBindings = (ev, { skipEditableBlock = false } = {}) => {
+      for (const b of orderedBindings) {
+        if (b.key !== eventKey) continue;
+        if (b.enabled && b.enabled() === false) continue;
+        if (!b.allowRepeat && ev.repeat) continue;
 
-      // Editable text controls (<input type="text">, <textarea>, contenteditable) capture
-      // typing keys first; only Escape or bindings with allowInInput/allowInEditable pass.
-      if (inEditableText && !b.allowInInput && eventKey !== 'escape') continue;
-      if (isNativeControlConflict(domTarget, eventKey)) continue;
+        // Editable text controls capture accepted typing keys first; keys rejected by a
+        // restricted format (e.g. Space or letters inside a numeric/masked input) bubble up!
+        if (!skipEditableBlock && blockedByEditableInput && !b.allowInInput && eventKey !== 'escape') {
+          continue;
+        }
+        if (isNativeControlConflict(domTarget, eventKey)) continue;
 
-      // Browser/OS shortcuts (Ctrl, Alt, Meta) must always match explicitly
-      if (b.ctrl !== ctrl || b.alt !== alt || b.meta !== meta) continue;
+        // Browser/OS shortcuts (Ctrl, Alt, Meta) must always match explicitly
+        if (b.ctrl !== ctrl || b.alt !== alt || b.meta !== meta) continue;
 
-      if (b.shift !== shift) {
-        // Binding expects Shift (e.g. 'Shift+ArrowLeft'), but Shift is not held -> never match
-        if (b.shift && !shift) continue;
+        if (b.shift !== shift) {
+          // Binding expects Shift (e.g. 'Shift+ArrowLeft'), but Shift is not held -> never match
+          if (b.shift && !shift) continue;
 
-        // Binding is unmodified (b.shift === false), but user held Shift (shift === true):
-        if (b.strictModifiers) continue;
-        if (b.ignoreUsedKeyModifiers && exactComboClaimed) continue;
+          // Binding is unmodified (b.shift === false), but user held Shift (shift === true):
+          if (b.strictModifiers) continue;
+          if (b.ignoreUsedKeyModifiers && exactComboClaimed) continue;
+        }
+
+        if (!sameHeldKeys(b.heldKeys, activeHeldKeys)) {
+          // Binding expects specific held key(s) (e.g. 'C+ArrowLeft'), but they are not held -> never match
+          if (b.heldKeys.length > 0) continue;
+
+          // Binding has no held keys (e.g. 'ArrowLeft'), but user is holding a key modifier (e.g. 'c'):
+          if (b.strictModifiers) continue;
+          if (b.ignoreUsedKeyModifiers && exactComboClaimed) continue;
+        }
+
+        if (!skipEditableBlock && b.preventDefault !== false && typeof ev.preventDefault === 'function') {
+          ev.preventDefault();
+        }
+        const result = b.handler(ev);
+        // Bubbling semantics: if the local/innermost handler returns `false` (or sets `bubble: true`),
+        // allow the key event to continue bubbling down to parent/global bindings; otherwise stop here.
+        if (result !== false && !b.bubble && b.stopPropagation !== false) {
+          return true;
+        }
       }
+      return false;
+    };
 
-      if (!sameHeldKeys(b.heldKeys, activeHeldKeys)) {
-        // Binding expects specific held key(s) (e.g. 'C+ArrowLeft'), but they are not held -> never match
-        if (b.heldKeys.length > 0) continue;
+    const handledNow = dispatchBindings(e);
 
-        // Binding has no held keys (e.g. 'ArrowLeft'), but user is holding a key modifier (e.g. 'c'):
-        if (b.strictModifiers) continue;
-        if (b.ignoreUsedKeyModifiers && exactComboClaimed) continue;
-      }
+    // Universal black-box fallback: if a printable key (like Space) was initially deferred to an
+    // <input> whose custom JS/mask validator silently ignores it (value & selection unchanged after
+    // native input handling), bubble the ignored key up to matching global/parent bindings.
+    if (
+      !handledNow &&
+      blockedByEditableInput &&
+      !e.repeat &&
+      String(e.key ?? '').length === 1 &&
+      String(domTarget?.tagName || '').toUpperCase() === 'INPUT' &&
+      typeof domTarget.value === 'string'
+    ) {
+      const valueBefore = domTarget.value;
+      const selStartBefore = domTarget.selectionStart;
+      const selEndBefore = domTarget.selectionEnd;
+      const maxLen = Number(domTarget.maxLength);
+      const atMaxLength = Number.isFinite(maxLen) && maxLen > 0 && valueBefore.length >= maxLen;
+      const canBubbleUnchanged = eventKey === ' ' || !atMaxLength;
 
-      if (b.preventDefault !== false && typeof e.preventDefault === 'function') {
-        e.preventDefault();
-      }
-      const result = b.handler(e);
-      // Bubbling semantics: if the local/innermost handler returns `false` (or sets `bubble: true`),
-      // allow the key event to continue bubbling down to parent/global bindings; otherwise stop here.
-      if (result !== false && !b.bubble && b.stopPropagation !== false) {
-        break;
+      if (canBubbleUnchanged && orderedBindings.some((b) => b.key === eventKey && (!b.enabled || b.enabled() !== false))) {
+        globalThis.setTimeout(() => {
+          if (domTarget.isConnected === false) return;
+          if (
+            domTarget.value === valueBefore &&
+            domTarget.selectionStart === selStartBefore &&
+            domTarget.selectionEnd === selEndBefore
+          ) {
+            dispatchBindings(e, { skipEditableBlock: true });
+          }
+        }, 0);
       }
     }
   };
