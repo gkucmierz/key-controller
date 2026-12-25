@@ -1,0 +1,18 @@
+name: key-controller-app
+
+services:
+  key-controller-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: key-controller-app
+    restart: unless-stopped
+    expose:
+      - "80"
+    networks:
+      - npm_public
+
+networks:
+  npm_public:
+    external: true
+    name: npm_public

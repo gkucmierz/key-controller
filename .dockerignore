@@ -1,0 +1,10 @@
+node_modules
+.git
+.gitea
+.dashboard-app
+.ecosystem-governance
+dist
+dist-app
+coverage
+*.log
+.DS_Store
