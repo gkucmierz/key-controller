@@ -59,8 +59,12 @@ const NATIVE_SPACE_ROLES = new Set([
   'gridcell'
 ]);
 
-const NATIVE_SPACE_ANCESTOR_SELECTOR =
-  'button, a[href], summary, [role="button"], [role="switch"], [role="checkbox"], [role="option"], [role="radio"], [role="tab"], [role="menuitem"], [role="gridcell"]';
+const NATIVE_SPACE_ANCESTOR_SELECTOR = [
+  'button',
+  'a[href]',
+  'summary',
+  ...[...NATIVE_SPACE_ROLES].map((r) => `[role="${r}"]`)
+].join(', ');
 
 export const isNativeControlConflict = (target, normalizedKey) => {
   if (!target || Object(target) !== target) return false;
