@@ -370,11 +370,11 @@ describe('@gkucmierz/key-controller', () => {
     const fired = [];
     let preventedCount = 0;
 
-    controller.on('w', () => fired.push('single-w'));
+    controller.on('g', () => fired.push('single-g'));
     controller.on('r', () => fired.push('single-r'));
-    controller.on('e', () => fired.push('single-e'));
+    controller.on('d', () => fired.push('single-d'));
     controller.on('Escape', () => fired.push('escape-modal'));
-    const offSeq = controller.onSequence('/wire', () => fired.push('seq-wire'), { timeoutMs: 2000 });
+    const offSeq = controller.onSequence('/grid', () => fired.push('seq-grid'), { timeoutMs: 2000 });
 
     const fireKey = (key, target = { tagName: 'CANVAS' }) => {
       clock += 100;
@@ -391,49 +391,49 @@ describe('@gkucmierz/key-controller', () => {
       });
     };
 
-    // 1. Typing "/wire" triggers ONLY seq-wire (suppressing w, r, e and preventing Quick Find on "/")
-    for (const ch of ['/', 'w', 'i', 'r', 'e']) {
+    // 1. Typing "/grid" triggers ONLY seq-grid (suppressing g, r, d and preventing Quick Find on "/")
+    for (const ch of ['/', 'g', 'r', 'i', 'd']) {
       fireKey(ch);
     }
-    assert.deepEqual(fired, ['seq-wire']);
+    assert.deepEqual(fired, ['seq-grid']);
     assert.equal(preventedCount, 5);
 
     // 2. Standalone single keys still fire immediately when no sequence prefix is active
     fired.length = 0;
-    fireKey('w');
+    fireKey('g');
     fireKey('r');
-    fireKey('e');
-    assert.deepEqual(fired, ['single-w', 'single-r', 'single-e']);
+    fireKey('d');
+    assert.deepEqual(fired, ['single-g', 'single-r', 'single-d']);
 
-    // 3. Typing "/wire" inside a text input / textarea is completely ignored
+    // 3. Typing "/grid" inside a text input / textarea is completely ignored
     fired.length = 0;
-    for (const ch of ['/', 'w', 'i', 'r', 'e']) {
+    for (const ch of ['/', 'g', 'r', 'i', 'd']) {
       fireKey(ch, { tagName: 'TEXTAREA' });
     }
     assert.deepEqual(fired, []);
 
-    // 4. Timeout expiration resets sequence buffer so subsequent "w" runs normally
+    // 4. Timeout expiration resets sequence buffer so subsequent "g" runs normally
     fired.length = 0;
     fireKey('/');
     clock += 2500;
-    fireKey('w');
-    assert.deepEqual(fired, ['single-w']);
+    fireKey('g');
+    assert.deepEqual(fired, ['single-g']);
 
     // 5. Escape cancels an active "/" prefix without closing underlying modals, then works normally once clear
     fired.length = 0;
     fireKey('/');
-    fireKey('w');
+    fireKey('g');
     fireKey('Escape');
     assert.deepEqual(fired, []);
     fireKey('Escape');
     assert.deepEqual(fired, ['escape-modal']);
 
-    // 6. Repeated leader ("//wire") recovers cleanly
+    // 6. Repeated leader ("//grid") recovers cleanly
     fired.length = 0;
-    for (const ch of ['/', '/', 'w', 'i', 'r', 'e']) {
+    for (const ch of ['/', '/', 'g', 'r', 'i', 'd']) {
       fireKey(ch);
     }
-    assert.deepEqual(fired, ['seq-wire']);
+    assert.deepEqual(fired, ['seq-grid']);
 
     offSeq();
     assert.equal(controller.size, 4);
