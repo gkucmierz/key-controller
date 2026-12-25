@@ -1,4 +1,4 @@
-name: Test & Dual-Publish Package (@gkucmierz/key-controller -> Gitea + NPM)
+name: Test, Dual-Publish & Deploy Docs (@gkucmierz/key-controller / key-controller.7u.pl)
 
 on:
   push:
@@ -20,4 +20,16 @@ jobs:
       publish_npmjs: true
       gitea_owner: 'gkucmierz'
       package_scope: '@gkucmierz'
+    secrets: inherit
+
+  deploy:
+    needs: publish
+    if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')
+    uses: gkucmierz/ci-workflows/.gitea/workflows/zero-downtime-deploy.yml@main
+    with:
+      container_name: key-controller-app
+      runs_on: self-hosted-pl
+      hot_swap_static: true
+      wait_timeout_sec: 180
+      healthcheck_url: 'https://key-controller.7u.pl/'
     secrets: inherit

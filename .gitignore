@@ -1,8 +1,8 @@
 node_modules
 .DS_Store
 dist
+dist-app
 coverage
 *.log
 .dashboard-app
 .ecosystem-governance
-.dashboard-app

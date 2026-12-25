@@ -7,7 +7,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const resolveOptionalSiblingAliases = () => {
   const candidates = [
-    ['@gkucmierz/analytics', '../analytics-app/client/index.js']
+    ['@gkucmierz/analytics', '../dice-roll-app/node_modules/@gkucmierz/analytics/dist/analytics.js']
   ];
   const aliases = [];
   for (const [find, relPath] of candidates) {

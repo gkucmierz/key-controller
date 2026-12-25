@@ -19,9 +19,15 @@
     "LICENSE"
   ],
   "scripts": {
-    "dev": "node --watch tests/key-controller.test.js --port 39390",
+    "dev": "vite --port 39390 --host",
+    "build:app": "vite build",
+    "preview:app": "vite preview --port 39390 --host",
     "test": "node --test tests/*.test.js",
     "test:unit": "node --test tests/*.test.js"
+  },
+  "devDependencies": {
+    "@gkucmierz/analytics": "^1.0.1",
+    "vite": "^6.2.0"
   },
   "keywords": [
     "keyboard",
@@ -38,9 +44,9 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://gitea.7u.pl/gkucmierz/key-controller.git"
+    "url": "git@gitea.7u.pl:gkucmierz/key-controller.git"
   },
-  "homepage": "https://gitea.7u.pl/gkucmierz/key-controller",
+  "homepage": "https://key-controller.7u.pl",
   "publishConfig": {
     "access": "public"
   }
