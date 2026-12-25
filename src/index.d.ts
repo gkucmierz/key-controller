@@ -1,5 +1,6 @@
 export declare const NON_TEXT_INPUT_TYPES: Set<string>;
 export declare function isEditableTextTarget(target: EventTarget | null | undefined): boolean;
+export declare function isKeyAcceptedByEditableTarget(target: EventTarget | null | undefined, rawKey: string): boolean;
 export declare function isNativeControlConflict(target: EventTarget | null | undefined, normalizedKey: string): boolean;
 
 export interface ParsedKeyCombo {
