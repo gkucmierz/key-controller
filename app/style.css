@@ -22,6 +22,12 @@
   --kc-zebra: rgba(255, 255, 255, 0.03);
   --kc-row-hover: rgba(245, 158, 11, 0.08);
   --kc-modal-bg: #181a1f;
+  --kc-syn-comment: #8b949e;
+  --kc-syn-keyword: #c084fc;
+  --kc-syn-string: #34d399;
+  --kc-syn-number: #fbbf24;
+  --kc-syn-fn: #60a5fa;
+  --kc-syn-prop: #38bdf8;
   --kc-duration-fast: 150ms;
   --kc-duration-medium: 250ms;
 }
@@ -50,6 +56,12 @@
   --kc-zebra: rgba(24, 24, 27, 0.03);
   --kc-row-hover: rgba(180, 83, 9, 0.07);
   --kc-modal-bg: #ffffff;
+  --kc-syn-comment: #6b7280;
+  --kc-syn-keyword: #7c3aed;
+  --kc-syn-string: #047857;
+  --kc-syn-number: #b45309;
+  --kc-syn-fn: #1d4ed8;
+  --kc-syn-prop: #0369a1;
 }
 
 html.preload,
@@ -573,8 +585,8 @@ button,
   color: var(--kc-amber);
 }
 
-/* Wireframe & Tri-State */
-.kc-wire-preview {
+/* Grid Overlay Sequence & Tri-State */
+.kc-grid-preview {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -585,7 +597,7 @@ button,
   background: var(--kc-bg-elev);
 }
 
-.kc-wire-preview.is-wire {
+.kc-grid-preview.is-grid {
   border-style: dashed;
   border-color: var(--kc-emerald);
   background: var(--kc-emerald-soft);
@@ -627,16 +639,70 @@ button,
 }
 
 /* Code blocks */
+.kc-code-wrap {
+  border-radius: 10px;
+  border: 1px solid var(--kc-border);
+  background: var(--kc-bg-soft);
+  overflow: hidden;
+}
+
+.kc-code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--kc-border);
+  background: var(--kc-bg-elev);
+}
+
+.kc-code-lang {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--kc-muted);
+}
+
+.kc-code-copy {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 0.74rem;
+}
+
 .kc-code {
   margin: 0;
   padding: 14px 16px;
-  border-radius: 10px;
-  background: var(--kc-bg-soft);
-  border: 1px solid var(--kc-border);
+  background: transparent;
+  border: 0;
   font-size: 0.81rem;
   line-height: 1.55;
   overflow-x: auto;
   color: var(--kc-text);
+}
+
+.kc-syn-comment {
+  color: var(--kc-syn-comment);
+  font-style: italic;
+}
+
+.kc-syn-keyword {
+  color: var(--kc-syn-keyword);
+  font-weight: 600;
+}
+
+.kc-syn-string {
+  color: var(--kc-syn-string);
+}
+
+.kc-syn-number {
+  color: var(--kc-syn-number);
+}
+
+.kc-syn-fn {
+  color: var(--kc-syn-fn);
+}
+
+.kc-syn-prop {
+  color: var(--kc-syn-prop);
 }
 
 /* Footer */
